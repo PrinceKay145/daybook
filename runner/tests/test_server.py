@@ -20,7 +20,7 @@ class BriefServer(FolderCase):
         super().setUp()
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(str(self.folder), "2026-03-10T08:00:00"))
         self.port = self.httpd.server_address[1]
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
         self.addCleanup(self.httpd.server_close)
         self.addCleanup(self.httpd.shutdown)
 

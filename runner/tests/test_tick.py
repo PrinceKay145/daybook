@@ -6,7 +6,9 @@ only records what it would have said.
 
 from __future__ import annotations
 
+from functools import partial
 import json
+from unittest.mock import patch
 import unittest
 
 from support import FRESH_FIXTURE, FolderCase
@@ -335,6 +337,9 @@ class OnePlanAtATime(ScheduledCase):
         self.assertEqual("waiting", self.tick("08:31").status)
         self.assertFalse(self.brief().exists())
 
+    # The simulated tick completes in 200 ms. Poll the real lock more often in these
+    # two tests so they do not each sit through the production two-second interval.
+    @patch.object(planlock, "holding", partial(planlock.holding, poll=0.02))
     def test_the_app_uses_the_plan_the_tick_just_made_instead_of_a_second(self):
         self.hold_lock_as_another_run()
 
@@ -352,6 +357,7 @@ class OnePlanAtATime(ScheduledCase):
         self.assertEqual([], self.planner.calls)
         self.assertFalse((self.state / planlock.NAME).exists())
 
+    @patch.object(planlock, "holding", partial(planlock.holding, poll=0.02))
     def test_a_message_waits_for_the_tick_then_is_still_proposed(self):
         self.hold_lock_as_another_run()
         threading.Timer(0.2, lambda: (self.state / planlock.NAME).unlink()).start()
