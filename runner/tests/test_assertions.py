@@ -180,6 +180,28 @@ class V6_Padding(FolderCase):
 
 
 class V7_TheTrustDestroyingFailure(FolderCase):
+    def test_ordered_matches_normalise_each_item_once(self):
+        from unittest.mock import patch
+
+        from daybook import assertions
+        from daybook.brief import build
+        from daybook.daystate import Action
+        from daybook.folder import open_folder
+
+        data = build(open_folder(str(self.folder)))
+        data.finished_labels = ["draft", "!!!", "Send--draft", "archived"]
+        data.today_list = [Action("Send", "DRAFT now"), Action("Edit draft", "Open the file")]
+        with patch.object(assertions, "_normalise", wraps=assertions._normalise) as normalise:
+            result = assertions._v7(data)
+
+        self.assertFalse(result.ok)
+        self.assertEqual(
+            "'draft' reappears in 'Send'; 'draft' reappears in 'Edit draft'; "
+            "'Send--draft' reappears in 'Send'",
+            result.detail,
+        )
+        self.assertLessEqual(normalise.call_count, len(data.finished_labels) + len(data.today_list))
+
     def test_a_done_item_reappearing_in_todays_list_is_caught(self):
         # fixtures/README.md case 1: DAY-STATE marks the Hartley invoice DONE, and LOG
         # and reminders.json still mention it. It must never come back.
