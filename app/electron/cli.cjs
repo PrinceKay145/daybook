@@ -127,19 +127,16 @@ async function codexStatus(binary) {
   };
 }
 
-async function detect() {
-  return Promise.all(
-    CLIS.map(async (name) => {
-      const binary = findBinary(name);
-      if (!binary) return { name, found: false };
-      try {
-        const status = name === "claude" ? await claudeStatus(binary) : await codexStatus(binary);
-        return { name, found: true, path: binary, ...status };
-      } catch (err) {
-        return { name, found: true, path: binary, signedIn: false, error: String(err?.message ?? err) };
-      }
-    }),
-  );
+async function detect(name) {
+  if (!CLIS.includes(name)) throw new Error("Unsupported CLI.");
+  const binary = findBinary(name);
+  if (!binary) return { name, found: false };
+  try {
+    const status = name === "claude" ? await claudeStatus(binary) : await codexStatus(binary);
+    return { name, found: true, path: binary, ...status };
+  } catch (err) {
+    return { name, found: true, path: binary, signedIn: false, error: String(err?.message ?? err) };
+  }
 }
 
 /* Codex lists the models its sign-in can use through its app-server: newline-delimited

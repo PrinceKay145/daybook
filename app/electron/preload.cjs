@@ -28,7 +28,7 @@ contextBridge.exposeInMainWorld("daybook", {
   setSchedule: (folder, day) => ipcRenderer.invoke("folder:setSchedule", { folder, ...day }),
   revealFolder: (folder) => ipcRenderer.invoke("shell:revealFolder", folder),
   revealLog: (file) => ipcRenderer.invoke("shell:revealLog", file),
-  detectCli: () => ipcRenderer.invoke("cli:detect"),
+  detectCli: (name) => ipcRenderer.invoke("cli:detect", name),
   listCliModels: (name) => ipcRenderer.invoke("cli:models", name),
   openExternal: (url) => ipcRenderer.invoke("shell:openExternal", url),
   startAuthLoopback: () => ipcRenderer.invoke("auth:loopback"),

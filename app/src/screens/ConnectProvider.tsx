@@ -6,7 +6,7 @@
    app-server; API keys list theirs through the main process, so the key never enters
    this renderer. Switching later reopens this same step from the scoreboard. */
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, Plus, RefreshCw, X } from "lucide-react";
 import {
   daybook,
@@ -31,6 +31,7 @@ const API_PROVIDERS = [
   { id: "google-ai", label: "Google AI", live: false, hint: "Starts with AIza" },
 ] as const;
 
+const CLI_NAMES = ["claude", "codex"] as const;
 const CLI_INFO = {
   claude: {
     id: "claude-cli",
@@ -78,7 +79,8 @@ export function ConnectProviderScreen({
   const [choice, setChoice] = useState<Choice | null>(
     saved?.model ? { connectionId: saved.id, model: saved.model, modelLabel: saved.modelLabel ?? saved.model } : null,
   );
-  const [clis, setClis] = useState<CliStatus[] | null>(null);
+  const [clis, setClis] = useState<Partial<Record<CliStatus["name"], CliStatus>>>({});
+  const generation = useRef(0);
   const [codexModels, setCodexModels] = useState<ModelOption[] | null>(null);
   const [codexError, setCodexError] = useState<string | null>(null);
   const [keys, setKeys] = useState<Connection[]>(
@@ -93,33 +95,34 @@ export function ConnectProviderScreen({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const check = useCallback(async () => {
-    setClis(null);
+  const check = useCallback(() => {
+    const request = ++generation.current;
+    setClis({});
     setCodexModels(null);
     setCodexError(null);
-    const found = await daybook.detectCli().catch(() => [] as CliStatus[]);
-    const statuses = (["claude", "codex"] as const).map(
-      (name) => found.find((s) => s.name === name) ?? { name, found: false },
-    );
-    setClis(statuses);
-    // A choice through a CLI that is no longer signed in (or installed) cannot run.
-    const usable = new Set<string>(
-      statuses.filter((s) => s.found && s.signedIn).map((s) => CLI_INFO[s.name].id),
-    );
-    const cliIds: string[] = Object.values(CLI_INFO).map((info) => info.id);
-    setChoice((current) =>
-      current && cliIds.includes(current.connectionId) && !usable.has(current.connectionId) ? null : current,
-    );
-    if (statuses.find((s) => s.name === "codex")?.signedIn) {
-      daybook
-        .listCliModels("codex")
-        .then(setCodexModels)
-        .catch((err: unknown) => setCodexError((err as Error).message));
-    }
+    // A slow CLI must not hold up the other. Model listing can outlive a refresh.
+    CLI_NAMES.forEach(async (name) => {
+      const status = await daybook.detectCli(name).catch((): CliStatus => ({ name, found: false }));
+      if (request !== generation.current) return;
+      setClis((current) => ({ ...current, [name]: status }));
+      if (!status.found || !status.signedIn) {
+        setChoice((current) => current?.connectionId === CLI_INFO[name].id ? null : current);
+      } else if (name === "codex") {
+        try {
+          const models = await daybook.listCliModels(name);
+          if (request === generation.current) setCodexModels(models);
+        } catch (err) {
+          if (request === generation.current) setCodexError((err as Error).message);
+        }
+      }
+    });
   }, []);
 
   useEffect(() => {
-    void check();
+    check();
+    return () => {
+      generation.current++;
+    };
   }, [check]);
 
   const fetchKeyModels = useCallback(
@@ -175,26 +178,33 @@ export function ConnectProviderScreen({
     await daybook.deleteSecret(secretName(userId, connection.id)).catch(() => undefined);
   }
 
+  const ready = choice && isModelId(choice.model) && (
+    CLI_NAMES.some((name) => CLI_INFO[name].id === choice.connectionId && clis[name]?.found && clis[name]?.signedIn)
+    || keys.some((key) => key.id === choice.connectionId)
+  );
+
   function finish() {
-    if (!choice) return;
+    if (!choice || !ready) return;
     const withChoice = (c: Connection): Connection =>
       c.id === choice.connectionId ? { ...c, model: choice.model, modelLabel: choice.modelLabel } : c;
     const previous = (id: string) => connections.find((c) => c.id === id);
-    const cliConnections: Connection[] = (clis ?? [])
-      .filter((s) => s.found && s.signedIn)
-      .map((s) => {
-        const info = CLI_INFO[s.name];
-        const before = previous(info.id);
-        return {
-          id: info.id,
-          label: info.label,
-          authKind: "local_cli",
-          cliBinary: s.name,
-          binaryPath: s.path,
-          model: before?.model,
-          modelLabel: before?.modelLabel,
-        };
-      });
+    const cliConnections = CLI_NAMES.flatMap<Connection>((name) => {
+      const info = CLI_INFO[name];
+      const before = previous(info.id);
+      const status = clis[name];
+      // Choosing the other provider while this check is pending keeps its saved model.
+      if (!status) return before ? [before] : [];
+      if (!status.found || !status.signedIn) return [];
+      return {
+        id: info.id,
+        label: info.label,
+        authKind: "local_cli",
+        cliBinary: name,
+        binaryPath: status.path,
+        model: before?.model,
+        modelLabel: before?.modelLabel,
+      };
+    });
     const keyConnections = keys.map((k) => ({ ...previous(k.id), ...k }));
     onDone([...cliConnections, ...keyConnections].map(withChoice), choice.connectionId);
   }
@@ -207,17 +217,21 @@ export function ConnectProviderScreen({
     <div className="max-w-2xl space-y-8">
       <div className="flex items-center justify-between">
         <SectionLabel>On this Mac</SectionLabel>
-        <Button variant="ghost" disabled={clis === null} onClick={() => void check()}>
+        <Button variant="ghost" disabled={CLI_NAMES.some((name) => !clis[name])} onClick={check}>
           <RefreshCw />
           Check again
         </Button>
       </div>
 
-      {clis === null ? (
+      {!clis.claude && !clis.codex ? (
         <p className="text-[13px] text-[var(--color-ink-faint)]">Looking for Claude Code and Codex…</p>
       ) : (
-        clis.map((status) => {
-          const info = CLI_INFO[status.name];
+        CLI_NAMES.map((name) => {
+          const info = CLI_INFO[name];
+          const status = clis[name];
+          if (!status) {
+            return <p key={name} className="text-[13px] text-[var(--color-ink-faint)]">Looking for {info.label}…</p>;
+          }
           const models = status.name === "claude" ? CLAUDE_CODE_MODELS : codexModels;
           return (
             <Source
@@ -336,7 +350,7 @@ export function ConnectProviderScreen({
   );
 
   const action = (
-    <Button size="lg" disabled={!choice} onClick={finish}>
+    <Button size="lg" disabled={!ready} onClick={finish}>
       {choice ? `Continue with ${choice.modelLabel}` : "Choose a model to continue"}
     </Button>
   );

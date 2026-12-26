@@ -1005,7 +1005,7 @@ ipcMain.handle("shell:revealLog", async (_event, file) => {
 /* ---------- IPC: local CLIs — found, asked whether signed in, asked for models ----------
    Everything runs through cli.cjs with fixed commands; the renderer only names the CLI. */
 
-ipcMain.handle("cli:detect", () => cli.detect());
+ipcMain.handle("cli:detect", (_event, name) => cli.detect(name));
 
 ipcMain.handle("cli:models", (_event, name) => {
   if (name !== "codex") throw new Error("Only Codex can list its models; Claude Code's are a fixed catalog.");

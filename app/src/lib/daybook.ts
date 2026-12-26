@@ -231,8 +231,7 @@ interface DaybookBridge {
   setSchedule(folder: string, day: DaySettings): Promise<DaySettings>;
   revealFolder(folder: string): Promise<boolean>;
   revealLog(file: string): Promise<boolean>;
-  /** Claude Code and Codex: found or not, and whether each is signed in. */
-  detectCli(): Promise<CliStatus[]>;
+  detectCli(name: CliStatus["name"]): Promise<CliStatus>;
   /** The models Codex's sign-in can use (Claude Code's are a catalog: models.ts). */
   listCliModels(name: "codex"): Promise<ModelOption[]>;
   openExternal(url: string): Promise<boolean>;
@@ -313,7 +312,7 @@ export const daybook: DaybookBridge = bridge ?? {
   setSchedule: () => refuse("Writing config.json"),
   revealFolder: () => refuse("Opening the folder"),
   revealLog: () => refuse("Opening the logs"),
-  detectCli: async () => [],
+  detectCli: async (name) => ({ name, found: false }),
   listCliModels: () => refuse("Asking Codex for its models"),
   openExternal: (url) => {
     window.open(url, "_blank", "noopener");
