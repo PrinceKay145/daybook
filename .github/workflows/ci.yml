@@ -52,7 +52,7 @@ jobs:
 
       # Standard library only: the runner has no dependencies to install (AGENTS.md).
       - name: Unit tests
-        run: python -m unittest discover -s tests -t tests -v
+        run: python ci_tests.py
 
       - name: The eleven checks — sample folder
         run: python -m daybook check --folder ../fixtures/sample-folder
