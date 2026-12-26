@@ -10,7 +10,9 @@ unless all eleven pass.
 
 from __future__ import annotations
 
+import hashlib
 import html
+import os
 import re
 import shutil
 import subprocess
@@ -113,7 +115,24 @@ def _balanced(source: str) -> str | None:
     return None
 
 
+# Keep just the last successful syntax check in this process. The script itself
+# contains calendar data. Never keep it or the HTML between requests.
+_last_node_check: tuple | None = None
+
+
+def _node_key(node: str, source: str) -> tuple | None:
+    if os.environ.get("NODE_OPTIONS"):
+        return None  # Flags can load other files that affect the check.
+    try:
+        info = os.stat(node)
+    except OSError:
+        return None
+    return (os.getpid(), node, info.st_dev, info.st_ino, info.st_size,
+            info.st_mtime_ns, info.st_ctime_ns, hashlib.sha256(source.encode()).digest())
+
+
 def _v1(html: str) -> Result:
+    global _last_node_check
     catches = "A brief that opens to a blank page"
     scripts = _SCRIPT.findall(html)
     if not scripts:
@@ -125,10 +144,14 @@ def _v1(html: str) -> Result:
     if problem:
         return Result("V1", "Embedded JS extracted and syntax-checked", False,
                       f"structural scan: {problem}", catches)
-    method = "structural scan (stdlib)"
 
     node = shutil.which("node")
-    if node:
+    method = "node --check, plus structural scan" if node else "structural scan (stdlib)"
+    key = _node_key(node, source) if node else None
+    if not node:
+        _last_node_check = None
+    elif key is None or key != _last_node_check:
+        _last_node_check = None
         with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as fh:
             fh.write(source)
             temp = fh.name
@@ -138,7 +161,8 @@ def _v1(html: str) -> Result:
                 first = (proc.stderr.strip().splitlines() or ["node --check failed"])[-1]
                 return Result("V1", "Embedded JS extracted and syntax-checked", False,
                               f"node --check: {first}", catches)
-            method = "node --check, plus structural scan"
+            if key is not None and key == _node_key(node, source):
+                _last_node_check = key
         finally:
             Path(temp).unlink(missing_ok=True)
 
