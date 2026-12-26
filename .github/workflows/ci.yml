@@ -101,12 +101,11 @@ jobs:
       # package.json disagree. Electron's own ~100 MB binary is skipped: typechecking and
       # building the interface never launch the app.
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --prefer-offline
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
 
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Build
-        run: npm run build
+      # The local build also runs tsc. CI needs one typecheck and one Vite build.
+      # TypeScript emits no JS, so both can share the install and run concurrently.
+      - name: Typecheck and build
+        run: npm exec --offline -- concurrently --names types,bundle "npm run typecheck" "vite build"
