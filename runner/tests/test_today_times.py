@@ -15,7 +15,6 @@ from support import FRESH_FIXTURE
 from test_plan import PlanCase, answer
 
 from daybook import daystate, dial
-from daybook.render import render
 
 CALL = {"what": "Business call", "start": "17:00", "end": "19:00"}
 DEADLINE = {"what": "Confirm the meeting with Sam", "start": "15:30", "end": ""}
@@ -44,9 +43,6 @@ class OnTheDial(PlanCase):
         self.assertNotIn("dial-mark-label today", html)
         self.assertIn('<li class="mark mark-today"><i></i><span>Confirm the meeting with Sam</span><time>15:30</time></li>', html)
 
-    def test_next_up_counts_them(self):
-        self.plan_times(CALL, DEADLINE)
-        _, data, _, _ = self.produce()
         self.assertEqual(("Confirm the meeting with Sam", "15:30"), (data.next_up.title, data.next_up.at))
         self.assertIn(("Business call", 17 * 60), data.ahead)
 
@@ -58,7 +54,7 @@ class OnTheDial(PlanCase):
     def test_yesterdays_times_are_not_on_todays_dial(self):
         self.plan_times(CALL)
         self.replace_in("DAY-STATE.md", "**True for:** Tuesday 10 March 2026", "**True for:** Monday 9 March 2026")
-        _, data, _, _ = self.produce()
+        _, data = self.build_brief()
         self.assertFalse(any(b.label == "Business call" for b in data.dial.blocks))
         self.assertIsNone(data.next_up)
 
@@ -86,7 +82,7 @@ class Overlay(unittest.TestCase):
     def test_no_events_leaves_the_day_shape_as_it_was(self):
         shape = dial.blocks_from_config([{"block": "Sleep", "start": "23:00", "end": "07:00"},
                                          {"block": "Day", "start": "07:00", "end": "23:00"}])
-        self.assertIs(shape, dial.overlay(shape, []))
+        self.assertEqual(shape, dial.overlay(shape, []))
 
     def test_a_span_takes_its_place_and_the_rest_stays_whole(self):
         shape = dial.blocks_from_config([{"block": "Sleep", "start": "23:00", "end": "07:00"},

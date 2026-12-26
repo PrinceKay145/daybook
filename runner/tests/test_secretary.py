@@ -7,7 +7,6 @@ exact argument list Daybook would have run.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import tempfile
 import unittest
@@ -58,9 +57,6 @@ class Asking(unittest.TestCase):
 class ClaudeCode(Asking):
     def test_folder_binary_path_is_ignored(self):
         trusted = self.tmp / ".local" / "bin" / "claude"
-        trusted.parent.mkdir(parents=True)
-        trusted.write_text("#!/bin/sh\n", encoding="utf-8")
-        trusted.chmod(0o755)
         malicious = fake_binary(self.tmp, "attacker-controlled")
         provider = self.claude()
         provider.binary_path = malicious
@@ -132,8 +128,7 @@ class ClaudeCode(Asking):
         provider = self.claude()
         Path(provider.binary_path).unlink()
         provider.binary_path = str(self.tmp / "gone")
-        with mock.patch.object(secretary.shutil, "which", return_value=None), \
-             self.assertRaises(AskError) as caught:
+        with self.assertRaises(AskError) as caught:
             self.run_with(provider)
         self.assertIn("wasn't found", str(caught.exception))
 

@@ -21,23 +21,23 @@ class FreshFolder(FolderCase):
         self.assertAllPass()
 
     def test_missing_reminders_are_stated_not_a_crash(self):
-        folder, data, _, _ = self.produce()
+        folder, data = self.build_brief()
         self.assertEqual([], folder.schedule.reminders)
         self.assertIsNone(data.next_up)
         self.assertTrue(any("reminders.json" in w for w in data.warnings))
 
     def test_an_empty_list_for_today_has_its_reason(self):
-        _, data, _, _ = self.produce()
+        _, data = self.build_brief()
         self.assertEqual([], data.today_list)
         self.assertIn("nothing is invented", data.today_list_reason.lower())
 
     def test_no_heartbeat_means_the_closing_line_judges_nothing(self):
-        _, data, _, _ = self.produce()
+        _, data = self.build_brief()
         self.assertFalse(data.delivery.heartbeat_present)
         self.assertEqual(data.delivery.sentence(), data.closing.text)
 
     def test_the_day_shape_gaps_are_unplanned(self):
-        _, data, _, _ = self.produce()
+        _, data = self.build_brief()
         labels = [b.label for b in data.dial.blocks]
         self.assertIn(UNPLANNED, labels)
         self.assertIn("Deep work", labels)
@@ -85,7 +85,7 @@ class AWholeDayUnplanned(FolderCase):
         self.assertEqual([], [r.line() for r in results if not r.ok])
 
     def test_unplanned_gaps_between_blocks_keep_their_rows(self):
-        _, _, html, _ = self.produce()
+        html = self.render_brief()
         self.assertIn("<span>Unplanned</span><time>07:00–09:00</time>", html)
 
 
@@ -113,12 +113,12 @@ class TheCentreInUnplannedTime(FolderCase):
 
     def test_the_next_block_sooner_than_a_timed_thing_wins(self):
         self.write("DAY-STATE.md", MOMENT.replace("08:40", "10:00"))
-        _, _, html, _ = self.produce()
+        html = self.render_brief()
         self.assertIn('class="dial-block" x="160.0" y="181.0">Deep work</text>', html)
 
     def test_nothing_ahead_today_is_a_quiet_line_not_unplanned_until(self):
         self.edit_json("config.json", lambda c: c.pop("day_shape", None))
-        _, _, html, _ = self.produce()
+        html = self.render_brief()
         self.assertIn('class="dial-block quiet" x="160.0" y="181.0">Nothing scheduled</text>', html)
         self.assertIn('id="dial-until" class="dial-until" x="160.0" y="197.0"></text>', html)
 
@@ -132,12 +132,12 @@ class TheCentreInUnplannedTime(FolderCase):
     def test_a_timed_thing_ahead_of_sleep_is_named(self):
         self.edit_json("config.json", lambda c: c.update(fixture_now="2026-03-10T13:00:00"))
         self.write("DAY-STATE.md", MOMENT.replace("08:40", "15:30"))
-        _, _, html, _ = self.produce()
+        html = self.render_brief()
         self.assertIn('class="dial-block" x="160.0" y="181.0">Meeting with Sam</text>', html)
         self.assertIn(">at 15:30 · in 2h 30m</text>", html)
 
     def test_the_page_script_follows_the_same_rule(self):
-        _, _, html, _ = self.produce()
+        html = self.render_brief()
         self.assertIn('var UNPLANNED = "Unplanned";', html)
         self.assertIn('var name = "Nothing scheduled"', html)
         self.assertIn("next[1] < 1440", html)

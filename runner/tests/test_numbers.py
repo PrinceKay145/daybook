@@ -12,7 +12,7 @@ import json
 import unittest
 from datetime import date
 
-from support import FRESH_FIXTURE, FolderCase
+from support import FRESH_FIXTURE
 from test_plan import Model, PlanCase, answer
 
 from daybook import plan, ticks
@@ -31,11 +31,8 @@ class AStatedNumber(PlanCase):
         self.assertIn("| `applications_sent` | 3 | from your message (Tue 10 Mar) |", text)
         self.assertIn("| `invoices_outstanding` | £2,400 | Aldridge £2,400, due 2026-03-20 |", text)
         self.assertIn("| Metric | This week | Note |", text)
-        self.assertAllPass()
-
-    def test_the_brief_shows_it(self):
-        self.plan(answer(scoreboard=[number("applications_sent", "3")]), message="Sent 3.")
-        _, data, _, _ = self.produce()
+        _, data, _, results = self.produce()
+        self.assertEqual([], [r.line() for r in results if not r.ok])
         sent = next(m for m in data.scoreboard if m.key == "applications_sent")
         self.assertEqual("3", sent.value)
 
@@ -117,7 +114,8 @@ class TicksFromAMessage(PlanCase):
     def test_applying_writes_the_tick_once_a_day(self):
         for _ in range(2):
             proposed = plan.propose(str(self.folder), message="Walked.", ask=Model(answer(ticked=["morning_walk"])))
-            plan.apply(str(self.folder), plan.PlanOutcome(**json.loads(proposed.to_json())))
+            applied = plan.apply(str(self.folder), plan.PlanOutcome(**json.loads(proposed.to_json())))
+            self.assertEqual("planned", applied.status, applied.detail)
         self.assertEqual(1, self.read("TICKS.md").count("2026-03-10 · morning_walk"))
 
     def test_a_proposal_that_is_not_applied_ticks_nothing(self):

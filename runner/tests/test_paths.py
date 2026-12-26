@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import unittest
 
-from support import FIXTURE, FolderCase          # noqa: F401
+from support import FIXTURE
 
 from daybook.paths import FolderScope, ScopeViolation
 

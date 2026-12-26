@@ -6,7 +6,6 @@ only records what it would have said.
 
 from __future__ import annotations
 
-from functools import partial
 import json
 from unittest.mock import patch
 import unittest
@@ -14,7 +13,6 @@ import unittest
 from support import FRESH_FIXTURE, FolderCase
 
 import os
-import threading
 import time
 
 from daybook import plan, planlock
@@ -183,9 +181,8 @@ class Watchdog(ScheduledCase):
         self.assertIn("since 08:00", message)
 
     def test_a_missing_brief_with_a_running_tick_is_said_once(self):
-        state = self.tmp / "state"
-        state.mkdir(parents=True, exist_ok=True)
-        (state / "tick-state.json").write_text(json.dumps({"last_tick": f"{DAY}T09:58:00"}), encoding="utf-8")
+        self.state.mkdir(parents=True, exist_ok=True)
+        (self.state / "tick-state.json").write_text(json.dumps({"last_tick": f"{DAY}T09:58:00"}), encoding="utf-8")
         first = self.watchdog("10:00")
         second = self.watchdog("11:00")
         self.assertEqual("alerted", first.status)
@@ -213,10 +210,6 @@ class LiveClockTimezone(unittest.TestCase):
     def test_an_unknown_zone_falls_back_and_says_so(self):
         clock = Clock.system("Mars/Olympus_Mons")
         self.assertIn("not one this machine knows", clock.source)
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class TickPlansTheDay(ScheduledCase):
@@ -337,38 +330,35 @@ class OnePlanAtATime(ScheduledCase):
         self.assertEqual("waiting", self.tick("08:31").status)
         self.assertFalse(self.brief().exists())
 
-    # The simulated tick completes in 200 ms. Poll the real lock more often in these
-    # two tests so they do not each sit through the production two-second interval.
-    @patch.object(planlock, "holding", partial(planlock.holding, poll=0.02))
     def test_the_app_uses_the_plan_the_tick_just_made_instead_of_a_second(self):
         self.hold_lock_as_another_run()
 
-        def tick_finishes() -> None:
-            time.sleep(0.2)
+        def tick_finishes(_delay) -> None:
             (self.state / "tick-state.json").write_text(json.dumps({"plan": {
                 "day": DAY, "status": "planned", "detail": "2 on the list, 1 on the board",
                 "model": "Sonnet 5 · Claude Code"}}), encoding="utf-8")
             (self.state / planlock.NAME).unlink()
 
-        threading.Thread(target=tick_finishes).start()
-        outcome = plan_for_app(str(self.folder), str(self.state), clock=f"{DAY}T08:31:00",
-                               wait=10, planner=self.planner)
+        # Complete the other run on the first real lock contention, without racing a timer.
+        with patch.object(planlock.time, "sleep", side_effect=tick_finishes):
+            outcome = plan_for_app(str(self.folder), str(self.state), clock=f"{DAY}T08:31:00",
+                                   wait=10, planner=self.planner)
         self.assertEqual(("planned", "2 on the list, 1 on the board"), (outcome.status, outcome.detail))
         self.assertEqual([], self.planner.calls)
         self.assertFalse((self.state / planlock.NAME).exists())
 
-    @patch.object(planlock, "holding", partial(planlock.holding, poll=0.02))
     def test_a_message_waits_for_the_tick_then_is_still_proposed(self):
         self.hold_lock_as_another_run()
-        threading.Timer(0.2, lambda: (self.state / planlock.NAME).unlink()).start()
         asked = []
 
         def proposer(folder_path, clock=None, message=None, secret=None):
             asked.append(message)
             return plan.PlanOutcome("proposed", "1 on the list")
 
-        outcome = plan_for_app(str(self.folder), str(self.state), message="Sent it.", propose=True,
-                               wait=10, proposer=proposer)
+        with patch.object(planlock.time, "sleep", side_effect=lambda _: (self.state / planlock.NAME).unlink()) as wait:
+            outcome = plan_for_app(str(self.folder), str(self.state), message="Sent it.", propose=True,
+                                   wait=10, proposer=proposer)
+        wait.assert_called_once()
         self.assertEqual("proposed", outcome.status)
         self.assertEqual(["Sent it."], asked)
 
@@ -384,7 +374,9 @@ class OnePlanAtATime(ScheduledCase):
 class TheLock(unittest.TestCase):
     def setUp(self) -> None:
         import tempfile
-        self.dir = tempfile.mkdtemp(prefix="daybook-lock-")
+        tmp = tempfile.TemporaryDirectory(prefix="daybook-lock-")
+        self.addCleanup(tmp.cleanup)
+        self.dir = tmp.name
 
     def test_a_second_holder_that_will_not_wait_is_told_who_has_it(self):
         with planlock.holding(self.dir, "Daybook"):
@@ -409,3 +401,7 @@ class TheLock(unittest.TestCase):
             with planlock.holding(self.dir, "Daybook"):
                 raise RuntimeError("the model could not be asked")
         self.assertIsNone(planlock.holder(self.dir))
+
+
+if __name__ == "__main__":
+    unittest.main()
