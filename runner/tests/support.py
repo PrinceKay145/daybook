@@ -62,9 +62,16 @@ class FolderCase(unittest.TestCase):
 
     # -- running ------------------------------------------------------------
 
-    def produce(self):
+    def build_brief(self):
         folder = open_folder(str(self.folder))
-        data = build(folder, pending_outputs=PENDING)
+        return folder, build(folder, pending_outputs=PENDING)
+
+    def render_brief(self):
+        _, data = self.build_brief()
+        return render(data)
+
+    def produce(self):
+        folder, data = self.build_brief()
         html = render(data)
         return folder, data, html, verify(data, html)
 

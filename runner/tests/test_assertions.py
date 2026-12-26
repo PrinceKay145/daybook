@@ -6,17 +6,22 @@ specific way BRIEF-SPEC says the assertion catches, and requires a FAIL.
 
 from __future__ import annotations
 
+import shutil
 import unittest
 
 from support import FolderCase
 
+from daybook.render import render
+
 
 class AllElevenPassOnTheUntouchedFixture(FolderCase):
     def test_clean_fixture_passes_everything(self):
-        self.assertAllPass()
-
-    def test_there_are_exactly_eleven(self):
-        self.assertEqual(11, len(self.results()))
+        _, _, _, results = self.produce()
+        self.assertEqual([f"V{i}" for i in range(1, 12)], [r.id for r in results])
+        self.assertEqual([], [r.line() for r in results if not r.ok])
+        self.assertIn("structural scan", results[0].detail)
+        if shutil.which("node"):
+            self.assertIn("node --check", results[0].detail)
 
 
 class V1_BlankPage(FolderCase):
@@ -26,7 +31,8 @@ class V1_BlankPage(FolderCase):
     def _verify_html(self, mutate):
         from daybook.assertions import verify
 
-        _, data, html, _ = self.produce()
+        _, data = self.build_brief()
+        html = render(data)
         results = {r.id: r for r in verify(data, mutate(html))}
         return results["V1"]
 
@@ -43,12 +49,6 @@ class V1_BlankPage(FolderCase):
 
         result = self._verify_html(lambda h: _re.sub(r"<script\b.*?</script>", "", h, flags=_re.S))
         self.assertFalse(result.ok, result.detail)
-
-    def test_the_real_brief_passes_both_checkers(self):
-        _, _, _, results = self.produce()
-        v1 = {r.id: r for r in results}["V1"]
-        self.assertTrue(v1.ok, v1.detail)
-        self.assertIn("structural scan", v1.detail)
 
 
 class V2_CurrentBlockOfNothing(FolderCase):
@@ -150,9 +150,9 @@ class V6_Padding(FolderCase):
     def test_a_raised_cap_allows_a_longer_list(self):
         self._set_cap(5)
         self._add_items(3)
-        _, data, _, _ = self.produce()
+        _, data, _, results = self.produce()
         self.assertEqual((5, 5), (len(data.today_list), data.list_max))
-        self.assertAllPass()
+        self.assertEqual([], [r.line() for r in results if not r.ok])
 
     def test_a_list_over_a_raised_cap_is_caught(self):
         self._set_cap(5)
@@ -167,16 +167,16 @@ class V6_Padding(FolderCase):
         for value in (0, 11, "5", 2.5, True, None):
             with self.subTest(value=value):
                 self._set_cap(value)
-                folder, data, _, _ = self.produce()
+                folder, data = self.build_brief()
                 self.assertEqual(3, data.list_max)
                 warned = any("daily_list.max_items" in w for w in folder.warnings)
                 self.assertEqual(value is not None, warned)
 
     def test_a_folder_written_with_the_old_heading_still_reads(self):
         self.replace_in("DAY-STATE.md", "## Today's list", "## Today's three")
-        _, data, _, _ = self.produce()
+        _, data, _, results = self.produce()
         self.assertEqual(2, len(data.today_list))
-        self.assertAllPass()
+        self.assertEqual([], [r.line() for r in results if not r.ok])
 
 
 class V7_TheTrustDestroyingFailure(FolderCase):
@@ -192,7 +192,7 @@ class V7_TheTrustDestroyingFailure(FolderCase):
         self.assertAssertionFails("V7")
 
     def test_the_untouched_fixture_does_not_resurface_it(self):
-        _, data, _, _ = self.produce()
+        _, data = self.build_brief()
         self.assertIn("Hartley invoice", data.finished_labels)
         joined = " ".join(f"{a.title} {a.detail}" for a in data.today_list).lower()
         self.assertNotIn("hartley", joined)
@@ -211,7 +211,7 @@ class V8_SilentBlank(FolderCase):
 
     def test_the_dropped_metric_keeps_its_reason(self):
         # fixtures/README.md case 3: words_shipped is tracking:false and must say so.
-        _, data, _, _ = self.produce()
+        _, data = self.build_brief()
         dropped = next(m for m in data.scoreboard if m.key == "words_shipped")
         self.assertTrue(dropped.is_empty)
         self.assertIn("stopped tracking", dropped.note.lower())
@@ -238,7 +238,7 @@ class V9_UntrackedButLooksTracked(FolderCase):
 
     def test_an_explicitly_closed_row_is_not_a_violation(self):
         # Northgate is closed in every cell. That is a record, not a leak.
-        _, data, _, _ = self.produce()
+        _, data = self.build_brief()
         self.assertEqual(["Northgate Digital"], [r.who for r in data.board_closed])
         self.assertEqual(4, len(data.board_live))
 
@@ -271,7 +271,8 @@ class V11_JudgingAnUndeliveredDay(FolderCase):
         from daybook.assertions import verify
 
         (self.folder / ".agent-heartbeat.json").unlink()
-        _, data, html, _ = self.produce()
+        _, data = self.build_brief()
+        html = render(data)
         stripped = html.replace("There is no heartbeat file", "All is well")
         self.assertFalse({r.id: r for r in verify(data, stripped)}["V11"].ok)
 
@@ -281,7 +282,8 @@ class V11_JudgingAnUndeliveredDay(FolderCase):
         from daybook.assertions import verify
 
         (self.folder / ".agent-heartbeat.json").unlink()
-        _, data, html, _ = self.produce()
+        _, data = self.build_brief()
+        html = render(data)
         judged = replace(data, closing=replace(data.closing, text="You skipped the gym again."))
         self.assertFalse({r.id: r for r in verify(judged, html)}["V11"].ok)
 
@@ -291,7 +293,8 @@ class V11_JudgingAnUndeliveredDay(FolderCase):
 
         from daybook.assertions import verify
 
-        _, data, html, _ = self.produce()
+        _, data = self.build_brief()
+        html = render(data)
         sentence = html_mod.escape(data.delivery.sentence(), quote=True)
         self.assertIn(sentence, html)
         self.assertFalse({r.id: r for r in verify(data, html.replace(sentence, ""))}["V11"].ok)
@@ -299,7 +302,8 @@ class V11_JudgingAnUndeliveredDay(FolderCase):
     def test_the_outage_is_stated_not_swallowed(self):
         # fixtures/README.md case 7: LOG 2026-03-06 records a daemon outage. It must read
         # as a system failure, and nothing on it may count against the user.
-        _, data, html, _ = self.produce()
+        _, data = self.build_brief()
+        html = render(data)
         import datetime as dt
 
         self.assertIn(dt.date(2026, 3, 6), data.delivery.undelivered_days)
@@ -311,7 +315,7 @@ class V11_JudgingAnUndeliveredDay(FolderCase):
         # whose buttons were never reachable is an undelivered instruction under law 14.
         self.edit_json(".agent-heartbeat.json",
                        lambda h: h.__setitem__("alert_style", "banners"))
-        _, data, _, _ = self.produce()
+        _, data = self.build_brief()
         self.assertFalse(data.delivery.buttons_reachable)
         self.assertTrue(data.delivery.currently_broken)
         self.assertIn("not reachable", data.delivery.sentence())
