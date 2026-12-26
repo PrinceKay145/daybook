@@ -12,7 +12,7 @@
    (runner/daybook/importer.py) for them to check — nothing is written until they do, and
    the whole document is kept in HANDOVER.md for the secretary to read. */
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy, FileText, Plus, X } from "lucide-react";
 import { daybook, LIST_MAX, type Connection, type ExistingSetup, type HandoverDraft } from "@/lib/daybook";
 import { HANDOVER_PROMPT } from "@/lib/handover";
@@ -633,7 +633,10 @@ function HandoverRead({ draft, onAgain }: { draft: HandoverDraft; onAgain: () =>
 /* The blocks of the user's day, for the brief's 24-hour dial. Optional: whatever they leave
    out shows as Unplanned, so the dial is always complete and never claims a plan they did
    not make. A block may run past midnight (Sleep 23:00–07:00). */
-function DayShapeEditor({ blocks, onChange }: { blocks: DayBlock[]; onChange: (blocks: DayBlock[]) => void }) {
+const DayShapeEditor = memo(function DayShapeEditor({
+  blocks,
+  onChange,
+}: { blocks: DayBlock[]; onChange: (blocks: DayBlock[]) => void }) {
   const problem = blocks.length ? dayShapeProblem(blocks) : null;
   const planned = problem ? 0 : plannedMinutes(blocks);
   const update = (index: number, patch: Partial<DayBlock>) =>
@@ -707,7 +710,7 @@ function DayShapeEditor({ blocks, onChange }: { blocks: DayBlock[]; onChange: (b
       </div>
     </div>
   );
-}
+});
 
 /* Questions come in groups, the group's name and purpose on the left and its fields on the
    right, so the page reads as three short steps rather than one long column. */
