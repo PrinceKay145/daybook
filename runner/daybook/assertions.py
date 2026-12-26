@@ -255,20 +255,20 @@ def _v6(data: BriefData) -> Result:
 # -- V7 --------------------------------------------------------------------------
 
 def _normalise(text: str) -> str:
-    return re.sub(r"[^a-z0-9 ]+", " ", text.lower())
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", text.lower()).split())
 
 
 def _v7(data: BriefData) -> Result:
     """The trust-destroying failure. Named by the reference user as the one that would
     end confidence fastest — and it happened anyway."""
     offenders = []
-    haystacks = [(a.title, a.detail) for a in data.today_list]
+    haystacks = [(a.title, _normalise(f"{a.title} {a.detail}")) for a in data.today_list]
     for label in data.finished_labels:
-        needle = " ".join(_normalise(label).split())
+        needle = _normalise(label)
         if not needle:
             continue
-        for title, detail in haystacks:
-            if needle in " ".join(_normalise(f"{title} {detail}").split()):
+        for title, haystack in haystacks:
+            if needle in haystack:
                 offenders.append(f"{label!r} reappears in {title!r}")
     return Result("V7", "Nothing marked done in DAY-STATE appears in today's list",
                   not offenders,
