@@ -41,9 +41,15 @@ export function dayShapeProblem(blocks: DayBlock[]): string | null {
       return `“${UNPLANNED}” is what Daybook calls the time you leave out. Name the block something else.`;
     }
   }
+  // In a valid schedule, each span ends before or at the start of its next neighbour.
+  const ranges = blocks.map(spans);
+  const ordered = ranges.flat().sort(([a, b], [c, d]) => a - c || b - d);
+  if (ordered.every(([a, b], i) => a <= b && (i === 0 || ordered[i - 1][1] <= a))) return null;
+
+  // Report the first conflicting pair in input order, even for blocks spanning midnight.
   for (let i = 0; i < blocks.length; i++) {
     for (let j = i + 1; j < blocks.length; j++) {
-      const overlap = spans(blocks[i]).some(([a, b]) => spans(blocks[j]).some(([c, d]) => a < d && c < b));
+      const overlap = ranges[i].some(([a, b]) => ranges[j].some(([c, d]) => a < d && c < b));
       if (overlap) return `“${blocks[i].block}” and “${blocks[j].block}” overlap.`;
     }
   }
