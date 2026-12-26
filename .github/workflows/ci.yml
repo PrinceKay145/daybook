@@ -45,10 +45,26 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v7
 
+      # setup-python has no CPython 3.9 build for Ubuntu 26.04. Use a standalone
+      # interpreter only for this job. No Python packages are needed.
+      - name: Install CPython 3.9
+        if: matrix.python == '3.9'
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: "3.9.25"
+          activate-environment: true
+          enable-cache: false
+
       - name: Install Python ${{ matrix.python }}
+        if: matrix.python != '3.9'
         uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
+
+      - name: Verify Python version
+        run: python -c 'import sys; assert "%d.%d" % sys.version_info[:2] == "${{ matrix.python }}"'
 
       # Standard library only: the runner has no dependencies to install (AGENTS.md).
       - name: Unit tests
