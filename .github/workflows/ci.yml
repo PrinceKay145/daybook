@@ -87,27 +87,43 @@ jobs:
       - name: Check out the code
         uses: actions/checkout@v7
 
-      # Node's version comes from app/.nvmrc — the same file `nvm use` reads on your Mac, so
-      # CI and your machine cannot drift apart. `cache: npm` keeps downloaded packages
-      # between runs, which makes the install step fast after the first time.
       - name: Install Node
+        id: node
         uses: actions/setup-node@v7
         with:
           node-version-file: app/.nvmrc
-          cache: npm
-          cache-dependency-path: app/package-lock.json
+          package-manager-cache: false
+
+      # Reuse only an exact Linux install. Changes to either manifest force npm ci.
+      - name: Restore app dependencies
+        id: deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: app/node_modules
+          key: app-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.node.outputs.node-version }}-${{ hashFiles('app/package.json', 'app/package-lock.json', 'app/.npmrc') }}
 
       # The Linux checks use the locked platform packages directly. No Electron
       # runtime or installer hooks are needed to typecheck and bundle the renderer.
       - name: Install dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
         run: npm ci --prefer-offline --ignore-scripts
 
       # Both checks are required. Run Vite directly to avoid a second npm launcher.
       - name: Typecheck and build
+        env:
+          CACHE_HIT: ${{ steps.deps.outputs.cache-hit }}
         run: |
+          # Keep npm's advisory report on cache hits, in parallel with the build.
+          if [[ "$CACHE_HIT" == true ]]; then
+            npm audit --fetch-retries=0 --fetch-timeout=5000 &
+            audit=$!
+          fi
           npm run typecheck &
           types=$!
           status=0
           node_modules/.bin/vite build || status=$?
           wait "$types" || status=$?
+          if [[ "$CACHE_HIT" == true ]]; then
+            wait "$audit" || echo "::warning::Review the npm audit output above"
+          fi
           exit "$status"
